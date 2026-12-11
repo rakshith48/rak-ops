@@ -3,7 +3,8 @@ name: Nightly DB backup
 # Encrypted nightly dumps of the apps' Supabase databases, each restored into a scratch Postgres
 # before it is stored. Runs on GitHub's standard Linux runners, which are free for public
 # repositories and never billed. This repository holds no data and no private values: the
-# database URLs (a read-only role), the passphrase and the upload token are Actions secrets.
+# database URLs (a read-only role), the passphrase and the upload token are secrets of the
+# "production" Environment, which only main may use.
 # The dumps go to a private R2 bucket through a write-only Worker (worker/), never to GitHub.
 
 on:
@@ -21,9 +22,10 @@ concurrency:
 jobs:
   dump:
     # Only this repository holds the secrets; a fork never tries.
-    if: github.repository == 'rakshith48/rak-backup'
+    if: github.repository == 'rakshith48/rak-ops'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: production
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +68,7 @@ jobs:
     # GitHub turns off schedules in a public repository after 60 days without a commit, so the
     # run on the 1st of each month commits the date. Nothing else is ever committed by a run.
     needs: dump
-    if: always() && github.repository == 'rakshith48/rak-backup' && github.event_name == 'schedule'
+    if: always() && github.repository == 'rakshith48/rak-ops' && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

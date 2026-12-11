@@ -1,13 +1,30 @@
-# rak-backup
+# rak-ops
 
-Nightly encrypted backups of the Supabase databases behind Rak's apps, with a restore drill on
-every run. Public on purpose: GitHub's standard runners are free for public repositories, so
-this costs nothing and can never bill. The repository holds code only.
+The always-on work for Rak's apps that must not wait for a laptop: nightly encrypted backups of
+their Supabase databases with a restore drill, and their production deploys. Public on purpose:
+GitHub's standard runners are free for public repositories, so this costs nothing and can never
+bill. The repository holds code only; secrets are Actions secrets and the dumps go to private R2.
+
+## Deploys
+
+`.github/workflows/deploy.yml`, dispatched by each app's `scripts/push-main.sh` after a push that
+touches its backend, or by hand:
+
+```sh
+gh workflow run deploy.yml -R rakshith48/rak-ops -f target=grak-functions      # or grak-email-worker, tempo-backend
+gh workflow run deploy.yml -R rakshith48/rak-ops -f target=tempo-backend -f functions="mcp"
+```
+
+Each run deploys the app's `main` as it is then. The app is read with a read-only deploy key
+(repository secrets `GRAK_DEPLOY_KEY`, `TEMPO_DEPLOY_KEY`; the public halves are the apps' deploy
+keys named "rak-ops"). The Supabase steps are rak-kit's reusable `deploy-supabase.yml`. Its logs
+are public, so nothing prints app code. A new edge function needs nothing here unless it skips JWT
+verification on Reader, which has no `config.toml`: add it to `no-verify-jwt`.
 
 ## What runs
 
 `.github/workflows/backup.yml`, every night at 17:30 UTC and on demand (`gh workflow run
-backup.yml -R rakshith48/rak-backup`), once per database:
+backup.yml -R rakshith48/rak-ops`), once per database:
 
 1. `pg_dump` (Postgres 17) through the session pooler as `rak_backup`, a read-only login
    (`pg_read_all_data`, `bypassrls`, `default_transaction_read_only`), with the scope the apps
@@ -22,11 +39,12 @@ backup.yml -R rakshith48/rak-backup`), once per database:
    Worker only adds objects (never overwrites, never deletes, never serves one) and checks the
    SHA-256; R2's lifecycle rule deletes `daily/` objects after 35 days, `monthly/` is kept.
 
-## Secrets (Actions, this repository)
+## Secrets (the "production" Environment, main only)
 
 `GRAK_DB_URL`, `TEMPO_DB_URL` (`postgresql://rak_backup.<ref>:<password>@<pooler host>:5432/postgres?sslmode=require`),
-`BACKUP_PASSPHRASE`, `BACKUP_UPLOAD_URL`, `BACKUP_UPLOAD_TOKEN`. The Worker keeps only the
-SHA-256 of the token (var `UPLOAD_TOKEN_SHA256`).
+`BACKUP_PASSPHRASE`, `BACKUP_UPLOAD_URL`, `BACKUP_UPLOAD_TOKEN` (the Worker keeps only its
+SHA-256, var `UPLOAD_TOKEN_SHA256`), `SUPABASE_ACCESS_TOKEN`, `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID`. Repository secrets: the two read-only deploy keys.
 
 ## Restore
 
