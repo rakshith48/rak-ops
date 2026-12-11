@@ -1,0 +1,10 @@
+name = "rak-backup-drop"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "rak-db-backups"
+
+# UPLOAD_TOKEN_SHA256 (a plain var, set at deploy): SHA-256 hex of the bearer token the backup workflow sends.

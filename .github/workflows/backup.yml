@@ -1,0 +1,83 @@
+name: Nightly DB backup
+
+# Encrypted nightly dumps of the apps' Supabase databases, each restored into a scratch Postgres
+# before it is stored. Runs on GitHub's standard Linux runners, which are free for public
+# repositories and never billed. This repository holds no data and no private values: the
+# database URLs (a read-only role), the passphrase and the upload token are Actions secrets.
+# The dumps go to a private R2 bucket through a write-only Worker (worker/), never to GitHub.
+
+on:
+  schedule:
+    - cron: "30 17 * * *" # 03:30 Sydney (04:30 in daylight saving)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    # Only this repository holds the secrets; a fork never tries.
+    if: github.repository == 'rakshith48/rak-backup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: grak
+            secret: GRAK_DB_URL
+          - name: tempo
+            secret: TEMPO_DB_URL
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Postgres 17 (client for the dump, server for the restore drill)
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/keyrings
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/keyrings/pgdg.asc >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends postgresql-17 postgresql-client-17 >/dev/null
+          PGBIN=/usr/lib/postgresql/17/bin
+          PGSOCK="$RUNNER_TEMP/pg"
+          mkdir -p "$PGSOCK"
+          "$PGBIN/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres --auth=trust -E UTF8 >/dev/null
+          "$PGBIN/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/pg.log" -w \
+            -o "-k $PGSOCK -p 54399 -c listen_addresses=''" start >/dev/null
+          { echo "PGBIN=$PGBIN"; echo "PGSOCK=$PGSOCK"; echo "PGPORT=54399"; } >> "$GITHUB_ENV"
+
+      - name: Dump, encrypt, restore drill, store
+        env:
+          DB_URL: ${{ secrets[matrix.secret] }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          UPLOAD_URL: ${{ secrets.BACKUP_UPLOAD_URL }}
+          UPLOAD_TOKEN: ${{ secrets.BACKUP_UPLOAD_TOKEN }}
+        run: scripts/backup.sh "${{ matrix.name }}"
+
+  heartbeat:
+    # GitHub turns off schedules in a public repository after 60 days without a commit, so the
+    # run on the 1st of each month commits the date. Nothing else is ever committed by a run.
+    needs: dump
+    if: always() && github.repository == 'rakshith48/rak-backup' && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          set -euo pipefail
+          [ "$(date -u +%d)" = 01 ] || exit 0
+          date -u +%Y-%m-%d > HEARTBEAT
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add HEARTBEAT
+          git commit -m "heartbeat $(date -u +%Y-%m)" && git push
