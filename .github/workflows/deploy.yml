@@ -45,7 +45,7 @@ concurrency:
 jobs:
   grak-functions:
     if: github.repository == 'rakshith48/rak-ops' && inputs.target == 'grak-functions'
-    uses: rakshith48/rak-kit/.github/workflows/deploy-supabase.yml@97ae357935e5ea8cbcef5be466fb0ec02d3243ec # main after v0.10.1
+    uses: rakshith48/rak-kit/.github/workflows/deploy-supabase.yml@13d3ec61b75b7ac2ae7edafbeb27029af8116901 # main after v0.10.1 (rak-kit: deploy another repository, quiet)
     with:
       repository: rakshith48/grak-reader
       project-ref: ejcqirjfsnnfchpksxoq
@@ -63,7 +63,7 @@ jobs:
 
   tempo-backend:
     if: github.repository == 'rakshith48/rak-ops' && inputs.target == 'tempo-backend'
-    uses: rakshith48/rak-kit/.github/workflows/deploy-supabase.yml@97ae357935e5ea8cbcef5be466fb0ec02d3243ec # main after v0.10.1
+    uses: rakshith48/rak-kit/.github/workflows/deploy-supabase.yml@13d3ec61b75b7ac2ae7edafbeb27029af8116901 # main after v0.10.1 (rak-kit: deploy another repository, quiet)
     with:
       repository: rakshith48/tempo
       project-ref: uteodhmmfmlhpqxxzlgj
