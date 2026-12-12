@@ -17,8 +17,9 @@ gh workflow run deploy.yml -R rakshith48/rak-ops -f target=tempo-backend -f func
 
 Each run deploys the app's `main` as it is then. The app is read with a read-only deploy key
 (repository secrets `GRAK_DEPLOY_KEY`, `TEMPO_DEPLOY_KEY`; the public halves are the apps' deploy
-keys named "rak-ops"). The Supabase steps are rak-kit's reusable `deploy-supabase.yml`. Its logs
-are public, so nothing prints app code. A new edge function needs nothing here unless it skips JWT
+keys named "rak-ops"). The Supabase steps are rak-kit's reusable `deploy-supabase.yml`, run with
+`quiet`. Its logs are public: they name the functions and the migrations, and a failure shows the
+error lines (for a migration, possibly the failing statement), never a secret. A new edge function needs nothing here unless it skips JWT
 verification on Reader, which has no `config.toml`: add it to `no-verify-jwt`.
 
 ## What runs
@@ -35,9 +36,9 @@ backup.yml -R rakshith48/rak-ops`), once per database:
    scratch Postgres 17 on the runner and fails unless every table holds the row count in the
    dump. Only totals are printed.
 5. Stores it through the `rak-backup-drop` Worker (`worker/`) in the private R2 bucket
-   `rak-db-backups`: `daily/<db>-db-<UTC time>.sql.gz.enc`, plus `monthly/` on the 1st. The
-   Worker only adds objects (never overwrites, never deletes, never serves one) and checks the
-   SHA-256; R2's lifecycle rule deletes `daily/` objects after 35 days, `monthly/` is kept.
+   `rak-db-backups`: `daily/<db>-db-<UTC time>.sql.gz.enc`, and the month's first one also under `monthly/`. The
+   Worker only adds objects (never overwrites, never deletes, never serves one; a retry of the
+   same bytes is answered as stored) and checks the SHA-256; R2's lifecycle rule deletes `daily/` objects after 35 days, `monthly/` is kept.
 
 ## Secrets (the "production" Environment, main only)
 

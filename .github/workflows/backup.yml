@@ -65,8 +65,9 @@ jobs:
         run: scripts/backup.sh "${{ matrix.name }}"
 
   heartbeat:
-    # GitHub turns off schedules in a public repository after 60 days without a commit, so the
-    # run on the 1st of each month commits the date. Nothing else is ever committed by a run.
+    # GitHub turns off schedules in a public repository after 60 days without a commit, so a
+    # scheduled run commits the date when the last commit is over 20 days old. Nothing else is
+    # ever committed by a run.
     needs: dump
     if: always() && github.repository == 'rakshith48/rak-ops' && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
@@ -77,7 +78,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           set -euo pipefail
-          [ "$(date -u +%d)" = 01 ] || exit 0
+          age=$(( $(date -u +%s) - $(git log -1 --format=%ct) ))
+          [ "$age" -gt $((20 * 86400)) ] || { echo "last commit $((age / 86400)) days ago: no heartbeat needed"; exit 0; }
           date -u +%Y-%m-%d > HEARTBEAT
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

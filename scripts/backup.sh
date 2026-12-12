@@ -10,7 +10,7 @@ NAME=$1
 HERE=$(cd "$(dirname "$0")" && pwd)
 : "${DB_URL:?}" "${BACKUP_PASSPHRASE:?}" "${UPLOAD_URL:?}" "${UPLOAD_TOKEN:?}" "${PGBIN:?}" "${PGSOCK:?}" "${PGPORT:?}"
 STAMP=$(date -u +%Y-%m-%dT%H%MZ)
-DAY=$(date -u +%d)
+MONTH=$(date -u +%Y-%m)
 FILE="$NAME-db-${STAMP/:/}.sql.gz.enc"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -41,8 +41,16 @@ put() {
   code=$(curl -sS --retry 3 --retry-all-errors -o "$WORK/put.json" -w '%{http_code}' -X PUT \
     -H "Authorization: Bearer $UPLOAD_TOKEN" -H "x-content-sha256: $SHA" \
     -H "content-type: application/octet-stream" --data-binary @"$OUT" "$UPLOAD_URL/$key")
-  if [ "$code" != 201 ]; then echo "::error::upload of $key failed: HTTP $code $(head -c 300 "$WORK/put.json")"; exit 1; fi
+  # 200: a retry of an upload that had already landed (same SHA-256).
+  if [ "$code" != 201 ] && [ "$code" != 200 ]; then echo "::error::upload of $key failed: HTTP $code $(head -c 300 "$WORK/put.json")"; exit 1; fi
   echo "stored $key ($SIZE bytes, sha256 $SHA)"
 }
 put "daily/$FILE"
-if [ "$DAY" = 01 ]; then put "monthly/$FILE"; fi
+# The month's first good backup is also kept as its monthly one, whatever day the run lands on
+# (GitHub's schedule can be hours late).
+latest_monthly=$(curl -sS --retry 3 --retry-all-errors -H "Authorization: Bearer $UPLOAD_TOKEN" "$UPLOAD_URL/status" \
+  | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("monthly/"+sys.argv[1], {}).get("key", ""))' "$NAME")
+case "$latest_monthly" in
+  "monthly/$NAME-db-$MONTH-"*) echo "monthly copy for $MONTH already stored" ;;
+  *) put "monthly/$FILE" ;;
+esac

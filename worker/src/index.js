@@ -23,7 +23,12 @@ export default {
   async fetch(request, env) {
     if (!(await authorised(request, env.UPLOAD_TOKEN_SHA256))) return json({ error: "unauthorised" }, 401);
     const url = new URL(request.url);
-    const key = decodeURIComponent(url.pathname.slice(1));
+    let key;
+    try {
+      key = decodeURIComponent(url.pathname.slice(1));
+    } catch {
+      return json({ error: "bad key" }, 400);
+    }
 
     if (request.method === "PUT") {
       if (!KEY.test(key)) return json({ error: "bad key" }, 400);
@@ -41,7 +46,14 @@ export default {
       } catch (error) {
         return json({ error: `not stored: ${error.message}` }, 422);
       }
-      if (!object) return json({ error: "exists" }, 409);
+      if (!object) {
+        // A retried upload of the same bytes is a success; anything else under that key is refused.
+        const existing = await env.BUCKET.head(key);
+        if (existing?.customMetadata?.sha256 === sha256) {
+          return json({ key, size: existing.size, uploaded: existing.uploaded, already: true }, 200);
+        }
+        return json({ error: "exists" }, 409);
+      }
       return json({ key: object.key, size: object.size, uploaded: object.uploaded }, 201);
     }
 
